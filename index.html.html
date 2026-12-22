@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>网球双打战术白板 · Doubles Tactics Board</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #F5F2EC;
+      --panel-bg: rgba(255, 253, 249, 0.96);
+      --border-soft: #E5E0D5;
+      --text-main: #2D3134;
+      --text-muted: #71767A;
+      --accent: #3F8E7A;
+      /* 美网硬地蓝（默认低饱和度） */
+      --court-outer: #7C9EB2;
+      --court-inner: #527B96;
+      --court-line: rgba(255, 255, 255, 0.92);
+      /* 安全区变量 */
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+
+    [data-surface="clay"] {
+      --court-outer: #C88A72;
+      --court-inner: #B86F56;
+      --court-line: rgba(255, 249, 242, 0.92);
+    }
+
+    [data-surface="grass"] {
+      --court-outer: #7CA287;
+      --court-inner: #5D8869;
+      --court-line: rgba(255, 255, 255, 0.92);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      overflow: hidden;
+      overscroll-behavior: none;
+      height: 100dvh;
+      width: 100vw;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 极简点阵白板背景 */
+    .board-bg {
+      background-color: var(--bg-canvas);
+      background-image: radial-gradient(rgba(130, 125, 115, 0.16) 1px, transparent 1px);
+      background-size: 18px 18px;
+      touch-action: none;
+    }
+
+    /* 顶部/底部安全区内边距 */
+    .header-safe {
+      padding-top: calc(8px + var(--sat));
+      padding-left: calc(10px + var(--sal));
+      padding-right: calc(10px + var(--sar));
+      padding-bottom: 8px;
+    }
+
+    .footer-safe {
+      padding-bottom: calc(8px + var(--sab));
+      padding-left: calc(8px + var(--sal));
+      padding-right: calc(8px + var(--sar));
+      padding-top: 6px;
+    }
+
+    /* 3D 舞台容器 */
+    .stage-wrapper {
+      perspective: 1150px;
+      perspective-origin: 50% 44%;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 12px;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    /* 竖屏优先的双打球场主体（最大化利用手机高度） */
+    .court-3d-plane {
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.6s ease;
+      border-radius: 16px;
+      box-shadow: 0 14px 36px -10px rgba(45, 49, 52, 0.18);
+      /* 标准双打比例含缓冲区，优先贴合竖屏高度 */
+      aspect-ratio: 10.97 / 18.2;
+      height: 100%;
+      max-height: 100%;
+      max-width: 100%;
+      width: auto;
+      touch-action: none;
+    }
+
+    @media (max-aspect-ratio: 10.97/20) {
+      .court-3d-plane {
+        width: 100%;
+        height: auto;
+      }
+    }
+
+    .court-3d-plane.is-3d {
+      transform: rotateX(46deg) rotateZ(-3deg) scale(0.88) translateY(-6px);
+      box-shadow: 0 38px 54px -16px rgba(45, 49, 52, 0.28);
+    }
+
+    /* 可拖拽元素 */
+    .board-item {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      touch-action: none;
+      cursor: grab;
+      z-index: 30;
+      transition: box-shadow 0.2s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .board-item:active {
+      cursor: grabbing;
+      z-index: 60;
+    }
+
+    .court-3d-plane.is-3d .board-item.token-item {
+      transform: translate(-50%, -50%) translateZ(14px) rotateX(-38deg);
+      box-shadow: 0 10px 16px rgba(0,0,0,0.22);
+    }
+    .court-3d-plane.is-3d .board-item.ball-item {
+      transform: translate(-50%, -50%) translateZ(12px) rotateX(-34deg);
+    }
+    .court-3d-plane.is-3d .board-item.sticker-item {
+      transform: translate(-50%, -50%) translateZ(10px) rotateX(-28deg);
+    }
+    .court-3d-plane.is-3d .board-item.sticky-note {
+      transform: translate(-50%, -50%) translateZ(18px) rotateX(-32deg);
+    }
+
+    /* 立体球网 */
+    .tennis-net {
+      position: absolute;
+      left: 3.5%;
+      right: 3.5%;
+      top: 50%;
+      height: 6px;
+      transform: translateY(-50%);
+      background: repeating-linear-gradient(
+        90deg,
+        rgba(255,255,255,0.88) 0px,
+        rgba(255,255,255,0.88) 3px,
+        rgba(45,49,52,0.75) 3px,
+        rgba(45,49,52,0.75) 6px
+      );
+      border-top: 2px solid rgba(255,255,255,0.95);
+      border-bottom: 1px solid rgba(0,0,0,0.35);
+      box-shadow: 0 3px 6px rgba(0,0,0,0.18);
+      pointer-events: none;
+      z-index: 15;
+      transition: transform 0.6s ease, height 0.6s ease;
+    }
+
+    .court-3d-plane.is-3d .tennis-net {
+      height: 16px;
+      transform: translateY(-50%) rotateX(-74deg) translateZ(8px);
+      background: repeating-linear-gradient(
+        90deg,
+        rgba(255,255,255,0.5) 0px,
+        rgba(255,255,255,0.5) 1px,
+        transparent 1px,
+        transparent 6px
+      ),
+      repeating-linear-gradient(
+        0deg,
+        rgba(255,255,255,0.5) 0px,
+        rgba(255,255,255,0.5) 1px,
+        rgba(30,35,40,0.22) 1px,
+        rgba(30,35,40,0.22) 5px
+      );
+      border-top: 2.5px solid #FFFFFF;
+    }
+
+    .net-post {
+      position: absolute;
+      top: 50%;
+      width: 9px;
+      height: 9px;
+      background: #2D3134;
+      border: 1.5px solid #fff;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 16;
+      pointer-events: none;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-color: var(--border-soft);
+    }
+
+    /* 底部大触控热区按钮 (>=44px) */
+    .dock-btn {
+      min-width: 44px;
+      height: 46px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      border-radius: 12px;
+      font-size: 10px;
+      font-weight: 500;
+      color: #565B60;
+      transition: all 0.16s ease;
+      flex-shrink: 0;
+    }
+    .dock-btn.active {
+      background-color: #2D3134;
+      color: #FFFFFF;
+      box-shadow: 0 3px 10px rgba(45,49,52,0.22);
+    }
+    .dock-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* 便利贴样式 */
+    .sticky-note {
+      min-width: 104px;
+      max-width: 158px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      box-shadow: 0 6px 18px rgba(45, 49, 52, 0.16);
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      word-break: break-word;
+    }
+    .sticky-yellow { background: #FEF6C7; color: #5C4E12; }
+    .sticky-blue   { background: #DCEEFB; color: #1F4E6C; }
+    .sticky-green  { background: #DCF2E6; color: #1D573B; }
+    .sticky-pink   { background: #FDE2E4; color: #6E2D35; }
+
+    /* 选中角标与删除按钮 */
+    .delete-badge {
+      position: absolute;
+      top: -9px;
+      right: -9px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #E05D5D;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+      cursor: pointer;
+    }
+    .board-item.selected .delete-badge {
+      display: flex;
+    }
+    .board-item.selected {
+      outline: 2px dashed rgba(45,49,52,0.45);
+      outline-offset: 4px;
+    }
+
+    /* 底部抽屉动画 (Bottom Sheet) */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(45, 49, 52, 0.36);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+      z-index: 70;
+    }
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .bottom-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #FFFDF9;
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      box-shadow: 0 -10px 36px rgba(45, 49, 52, 0.18);
+      transform: translateY(100%);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 75;
+      padding: 10px calc(16px + var(--sar)) calc(18px + var(--sab)) calc(16px + var(--sal));
+      max-height: 78dvh;
+      overflow-y: auto;
+    }
+    .bottom-sheet.open {
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body data-surface="hard" class="flex flex-col h-[100dvh] w-screen overflow-hidden">
+
+  <!-- 顶部极简导航栏：左侧横滑场景页签，右侧 2D/3D 与 更多菜单 -->
+  <header class="glass-panel border-b z-40 header-safe flex items-center justify-between gap-2 shrink-0">
+    <!-- 左侧：场景页签（横滑 + 新增） -->
+    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+      <div id="sceneTabs" class="flex items-center gap-1.5 shrink-0"></div>
+      <button onclick="addNewScene()" class="w-8 h-8 rounded-lg bg-[#E8F3F0] text-[#3F8E7A] flex items-center justify-center shrink-0 active:scale-95 transition" title="新增场景" aria-label="新增场景">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+    </div>
+
+    <!-- 右侧：2D/3D 切换 + 更多菜单 -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="toggle3DBtn" onclick="toggle3D()" class="h-9 px-3 rounded-xl text-[12px] font-semibold bg-[#EFECE5] text-[#2D3134] active:bg-[#E2DDD2] transition flex items-center gap-1">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        <span id="viewModeLabel">2D</span>
+      </button>
+      <button onclick="openSheet('moreSheet')" class="w-9 h-9 rounded-xl bg-[#2D3134] text-white flex items-center justify-center active:scale-95 transition" title="更多菜单" aria-label="更多菜单">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <circle cx="12" cy="5" r="1.4" fill="currentColor"/>
+          <circle cx="12" cy="12" r="1.4" fill="currentColor"/>
+          <circle cx="12" cy="19" r="1.4" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 主画板舞台区域（touch-action: none 防止微信下拉刷新） -->
+  <main class="board-bg flex-1 relative overflow-hidden flex items-center justify-center min-h-0">
+    <div id="stageWrapper" class="stage-wrapper">
+      <div id="courtPlane" class="court-3d-plane">
+        <!-- 标准竖版双打球场 SVG -->
+        <svg id="courtSvg" viewBox="0 0 1097 1820" class="w-full h-full rounded-[16px] block pointer-events-none select-none">
+          <rect x="0" y="0" width="1097" height="1820" fill="var(--court-outer)" />
+          <rect x="70" y="110" width="957" height="1600" fill="var(--court-inner)" />
+          <!-- 双打外框线 -->
+          <rect x="70" y="110" width="957" height="1600" fill="none" stroke="var(--court-line)" stroke-width="11" />
+          <!-- 单打边线 -->
+          <line x1="190" y1="110" x2="190" y2="1710" stroke="var(--court-line)" stroke-width="8" />
+          <line x1="907" y1="110" x2="907" y2="1710" stroke="var(--court-line)" stroke-width="8" />
+          <!-- 发球线 -->
+          <line x1="190" y1="530" x2="907" y2="530" stroke="var(--court-line)" stroke-width="8" />
+          <line x1="190" y1="1290" x2="907" y2="1290" stroke="var(--court-line)" stroke-width="8" />
+          <!-- 发球中线 -->
+          <line x1="548.5" y1="530" x2="548.5" y2="1290" stroke="var(--court-line)" stroke-width="8" />
+          <!-- 中点标记 -->
+          <line x1="548.5" y1="110" x2="548.5" y2="155" stroke="var(--court-line)" stroke-width="8" />
+          <line x1="548.5" y1="1665" x2="548.5" y2="1710" stroke="var(--court-line)" stroke-width="8" />
+          <!-- 半场水印 -->
+          <text x="548.5" y="1772" text-anchor="middle" fill="rgba(255,255,255,0.68)" font-size="38" font-weight="600" letter-spacing="4">我方半场 (OUR SIDE)</text>
+          <text x="548.5" y="72" text-anchor="middle" fill="rgba(255,255,255,0.52)" font-size="36" font-weight="600" letter-spacing="4">对手半场 (OPPONENT)</text>
+        </svg>
+
+        <!-- 立体球网 -->
+        <div class="net-post" style="left: 4.5%;"></div>
+        <div class="tennis-net"></div>
+        <div class="net-post" style="left: 95.5%;"></div>
+
+        <!-- 自由画笔 / 箭头 Canvas 层 -->
+        <canvas id="drawCanvas" class="absolute inset-0 w-full h-full rounded-[16px] z-20"></canvas>
+
+        <!-- 可拖拽元素层 -->
+        <div id="itemsLayer" class="absolute inset-0 w-full h-full z-30 pointer-events-none"></div>
+      </div>
+    </div>
+
+    <!-- 轻提示 Toast -->
+    <div id="toast" class="fixed top-[68px] left-1/2 -translate-x-1/2 bg-[#2D3134]/92 text-white text-[12px] font-medium px-4 py-2 rounded-full shadow-lg pointer-events-none opacity-0 transition-opacity duration-200 z-[95] whitespace-nowrap">
+      已保存
+    </div>
+  </main>
+
+  <!-- 底部固定大触控热区工具栏（单手拇指友好） -->
+  <footer class="glass-panel border-t z-40 footer-safe shrink-0">
+    <div class="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar">
+      <button data-tool="select" onclick="setTool('select')" class="dock-btn active flex-1" title="移动/拖拽">
+        <svg class="w-4.5 h-4.5 w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l7 18 2.5-7.5L20 11 3 3z"/></svg>
+        <span>拖拽</span>
+      </button>
+
+      <button data-tool="pen" onclick="onPenBtnClick()" class="dock-btn flex-1 relative" title="自由画笔（再点选颜色）">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+        <span>画笔</span>
+        <span id="penColorIndicator" class="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full border border-black/20 bg-white"></span>
+      </button>
+
+      <button data-tool="arrow-solid" onclick="setTool('arrow-solid')" class="dock-btn flex-1" title="实线跑位箭头">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="10 5 19 5 19 14"/></svg>
+        <span>跑位</span>
+      </button>
+
+      <button data-tool="arrow-dashed" onclick="setTool('arrow-dashed')" class="dock-btn flex-1" title="虚线球路箭头">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"><line x1="5" y1="19" x2="19" y2="5"/></svg>
+        <span>球路</span>
+      </button>
+
+      <button onclick="addStickyNote()" class="dock-btn flex-1" title="添加便利贴">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="12" y2="17"/></svg>
+        <span>便利贴</span>
+      </button>
+
+      <button onclick="openSheet('stickerSheet')" class="dock-btn flex-1" title="战术贴纸">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+        <span>贴纸</span>
+      </button>
+
+      <button onclick="undo()" class="dock-btn flex-1" title="撤销">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+        <span>撤销</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- 底部抽屉背景遮罩 -->
+  <div id="sheetBackdrop" class="sheet-backdrop" onclick="closeAllSheets()"></div>
+
+  <!-- 底部抽屉 1：更多菜单（皮肤切换 / 模板 / 导出快照 / 口令分享 / 清空） -->
+  <div id="moreSheet" class="bottom-sheet">
+    <div class="w-10 h-1 bg-[#DED8CC] rounded-full mx-auto mb-3.5"></div>
+
+    <!-- 球场皮肤切换 -->
+    <div class="mb-4">
+      <div class="text-[12px] font-semibold text-[#71767A] mb-2">球场皮肤</div>
+      <div class="grid grid-cols-3 gap-2">
+        <button onclick="setSurface('hard'); closeAllSheets();" data-surf-card="hard" class="surf-card h-11 rounded-xl border-2 border-[#2D3134] bg-[#527B96] text-white text-[12px] font-semibold flex items-center justify-center">美网硬地</button>
+        <button onclick="setSurface('clay'); closeAllSheets();" data-surf-card="clay" class="surf-card h-11 rounded-xl border-2 border-transparent bg-[#B86F56] text-white text-[12px] font-semibold flex items-center justify-center">法网红土</button>
+        <button onclick="setSurface('grass'); closeAllSheets();" data-surf-card="grass" class="surf-card h-11 rounded-xl border-2 border-transparent bg-[#5D8869] text-white text-[12px] font-semibold flex items-center justify-center">温网草地</button>
+      </div>
+    </div>
+
+    <!-- 经典双打战术模板 -->
+    <div class="mb-4">
+      <div class="text-[12px] font-semibold text-[#71767A] mb-2">载入经典战术模板</div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="applyTemplate('one_up_one_back'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[12px] font-medium active:bg-[#E5E0D5]">经典一前一后</button>
+        <button onclick="applyTemplate('both_up'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[12px] font-medium active:bg-[#E5E0D5]">双上网压迫</button>
+        <button onclick="applyTemplate('i_formation'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[12px] font-medium active:bg-[#E5E0D5]">澳洲阵型 (I-Form)</button>
+        <button onclick="applyTemplate('return_poach'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[12px] font-medium active:bg-[#E5E0D5]">接发球抢网</button>
+      </div>
+    </div>
+
+    <!-- 分享与协作 -->
+    <div class="mb-3 flex flex-col gap-2">
+      <button onclick="closeAllSheets(); exportSnapshotPNG();" class="w-full h-12 rounded-xl bg-[#3F8E7A] text-white text-[13px] font-semibold flex items-center justify-center gap-2 active:brightness-95 shadow-sm">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        <span>生成高清快照图（发微信）</span>
+      </button>
+      <button onclick="closeAllSheets(); openShareModal();" class="w-full h-11 rounded-xl bg-[#2D3134] text-white text-[13px] font-medium flex items-center justify-center gap-2 active:brightness-90">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <span>复制 / 导入战术口令</span>
+      </button>
+    </div>
+
+    <!-- 清空与橡皮擦 -->
+    <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[#E5E0D5]">
+      <button onclick="setTool('eraser'); closeAllSheets(); showToast('已切换到橡皮擦，滑动擦除线条');" class="h-11 rounded-xl bg-[#EFECE5] text-[#2D3134] text-[12px] font-medium">切换橡皮擦</button>
+      <button onclick="clearCurrentSceneStrokes(); closeAllSheets();" class="h-11 rounded-xl bg-[#FDE8E8] text-[#C84A4A] text-[12px] font-medium">清空当前页线条</button>
+    </div>
+  </div>
+
+  <!-- 底部抽屉 2：战术贴纸与网球 -->
+  <div id="stickerSheet" class="bottom-sheet">
+    <div class="w-10 h-1 bg-[#DED8CC] rounded-full mx-auto mb-3.5"></div>
+    <div class="text-[12px] font-semibold text-[#71767A] mb-2.5">点击添加到球场</div>
+    <div class="grid grid-cols-3 gap-2.5">
+      <button onclick="addSticker('⚡ 压网'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[13px] font-medium active:bg-[#E5E0D5]">⚡ 压网</button>
+      <button onclick="addSticker('🌈 挑高'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[13px] font-medium active:bg-[#E5E0D5]">🌈 挑高</button>
+      <button onclick="addSticker('🎯 空当'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[13px] font-medium active:bg-[#E5E0D5]">🎯 空当</button>
+      <button onclick="addSticker('🛡 保护'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[13px] font-medium active:bg-[#E5E0D5]">🛡 保护</button>
+      <button onclick="addSticker('📍 落点'); closeAllSheets();" class="h-11 rounded-xl bg-[#F5F2EC] text-[#2D3134] text-[13px] font-medium active:bg-[#E5E0D5]">📍 落点</button>
+      <button onclick="addBall(); closeAllSheets();" class="h-11 rounded-xl bg-[#F2F7C8] text-[#4C570A] text-[13px] font-medium flex items-center justify-center gap-1.5 active:brightness-95">
+        <span class="w-3 h-3 rounded-full bg-[#E1F748] border border-[#96A815]"></span>
+        <span>网球</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 底部抽屉 3：画笔颜色选择 -->
+  <div id="colorSheet" class="bottom-sheet">
+    <div class="w-10 h-1 bg-[#DED8CC] rounded-full mx-auto mb-3.5"></div>
+    <div class="text-[12px] font-semibold text-[#71767A] mb-3">选择画笔 / 箭头颜色</div>
+    <div class="flex items-center justify-around py-1">
+      <button onclick="setPenColor('#FFFFFF'); closeAllSheets();" class="w-12 h-12 rounded-full bg-white border-2 border-[#D4CFC5] shadow-sm active:scale-95 transition" title="白色"></button>
+      <button onclick="setPenColor('#FFE066'); closeAllSheets();" class="w-12 h-12 rounded-full bg-[#FFE066] border-2 border-[#E2C23F] shadow-sm active:scale-95 transition" title="明黄"></button>
+      <button onclick="setPenColor('#5CE1E6'); closeAllSheets();" class="w-12 h-12 rounded-full bg-[#5CE1E6] border-2 border-[#39C0C6] shadow-sm active:scale-95 transition" title="青蓝"></button>
+      <button onclick="setPenColor('#FF6B6B'); closeAllSheets();" class="w-12 h-12 rounded-full bg-[#FF6B6B] border-2 border-[#DF4D4D] shadow-sm active:scale-95 transition" title="珊瑚红"></button>
+    </div>
+  </div>
+
+  <!-- 弹窗：战术口令复制/导入 -->
+  <div id="shareModal" class="fixed inset-0 bg-[#2D3134]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 z-[85]">
+    <div class="bg-[#FFFDF9] rounded-2xl w-full max-w-sm shadow-2xl border border-[#E5E0D5] overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#E5E0D5] flex items-center justify-between">
+        <h2 class="text-[14px] font-bold text-[#2D3134]">战术口令（无需后端）</h2>
+        <button onclick="closeShareModal()" class="w-8 h-8 flex items-center justify-center text-[#71767A] text-xl leading-none">&times;</button>
+      </div>
+      <div class="p-4 flex flex-col gap-3">
+        <p class="text-[12px] text-[#71767A] leading-relaxed">复制下方口令发给微信里的网球搭子，对方粘贴并点击「导入还原」即可看到完全相同的场景与标注。</p>
+        <textarea id="tacticCodeInput" rows="4" class="w-full rounded-xl border border-[#E5E0D5] bg-[#F5F2EC] p-2.5 text-[12px] text-[#2D3134] outline-none focus:border-[#3F8E7A] resize-none"></textarea>
+        <div class="flex items-center gap-2.5">
+          <button onclick="copyTacticCode()" class="flex-1 h-11 rounded-xl bg-[#2D3134] text-white text-[13px] font-semibold active:brightness-90">复制口令</button>
+          <button onclick="importTacticCode()" class="flex-1 h-11 rounded-xl bg-[#3F8E7A] text-white text-[13px] font-semibold active:brightness-95">导入还原</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：编辑棋子名称 / 便利贴 / 场景名 -->
+  <div id="editModal" class="fixed inset-0 bg-[#2D3134]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 z-[85]">
+    <div class="bg-[#FFFDF9] rounded-2xl w-full max-w-xs shadow-2xl border border-[#E5E0D5] p-4 flex flex-col gap-3">
+      <h3 id="editModalTitle" class="text-[14px] font-bold text-[#2D3134]">编辑内容</h3>
+      <textarea id="editInput" rows="3" class="w-full rounded-xl border border-[#E5E0D5] bg-[#F5F2EC] p-2.5 text-[13px] text-[#2D3134] outline-none focus:border-[#3F8E7A]"></textarea>
+      <div id="stickyColorPicker" class="hidden flex items-center gap-2.5">
+        <span class="text-[12px] text-[#71767A]">底色：</span>
+        <button onclick="setEditStickyColor('sticky-yellow')" class="w-7 h-7 rounded-full bg-[#FEF6C7] border border-[#D8C66A]"></button>
+        <button onclick="setEditStickyColor('sticky-blue')" class="w-7 h-7 rounded-full bg-[#DCEEFB] border border-[#96C7EB]"></button>
+        <button onclick="setEditStickyColor('sticky-green')" class="w-7 h-7 rounded-full bg-[#DCF2E6] border border-[#8FD4B0]"></button>
+        <button onclick="setEditStickyColor('sticky-pink')" class="w-7 h-7 rounded-full bg-[#FDE2E4] border border-[#ECABB0]"></button>
+      </div>
+      <div class="flex items-center justify-end gap-2 mt-1">
+        <button onclick="closeEditModal()" class="h-10 px-4 rounded-xl text-[13px] text-[#71767A] bg-[#EFECE5]">取消</button>
+        <button onclick="saveEditModal()" class="h-10 px-4 rounded-xl text-[13px] text-white bg-[#3F8E7A] font-semibold">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 快照预览弹窗（方便微信内长按保存发图） -->
+  <div id="snapshotModal" class="fixed inset-0 bg-[#2D3134]/80 backdrop-blur-sm hidden items-center justify-center p-4 z-[95]">
+    <div class="bg-white rounded-2xl p-3 max-w-xs w-full flex flex-col items-center gap-2.5 shadow-2xl">
+      <p class="text-[12px] font-semibold text-[#2D3134]">长按图片保存相册 / 直接发微信搭子</p>
+      <img id="snapshotImg" src="" alt="战术快照" class="w-full max-h-[65dvh] object-contain rounded-xl border border-[#E5E0D5]" />
+      <button onclick="document.getElementById('snapshotModal').classList.add('hidden'); document.getElementById('snapshotModal').classList.remove('flex');" class="w-full h-11 rounded-xl bg-[#EFECE5] text-[#2D3134] text-[13px] font-medium">关闭</button>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'tennis_doubles_board_mobile_v2';
+
+    let appState = {
+      surface: 'hard',
+      is3D: false,
+      activeSceneIndex: 0,
+      scenes: []
+    };
+
+    let currentTool = 'select';
+    let currentPenColor = '#FFFFFF';
+    let selectedItemId = null;
+    let editingItemId = null;
+    let pendingStickyColor = 'sticky-yellow';
+
+    let historyStack = [];
+
+    const TEMPLATES = {
+      one_up_one_back: {
+        name: '一前一后',
+        items: [
+          { id: 'a1', type: 'token', team: 'A', label: 'A1', x: 30, y: 82 },
+          { id: 'a2', type: 'token', team: 'A', label: 'A2', x: 65, y: 61 },
+          { id: 'b1', type: 'token', team: 'B', label: 'B1', x: 68, y: 18 },
+          { id: 'b2', type: 'token', team: 'B', label: 'B2', x: 35, y: 38 },
+          { id: 'ball1', type: 'ball', x: 33, y: 78 },
+          { id: 's1', type: 'sticky', color: 'sticky-yellow', text: '一发找反手\n网前准备抢网', x: 73, y: 75 }
+        ],
+        strokes: [
+          { type: 'arrow-dashed', color: '#FFE066', x1: 0.30, y1: 0.80, x2: 0.62, y2: 0.24 },
+          { type: 'arrow-solid', color: '#5CE1E6', x1: 0.65, y1: 0.61, x2: 0.45, y2: 0.56 }
+        ]
+      },
+      both_up: {
+        name: '双上网压迫',
+        items: [
+          { id: 'a1', type: 'token', team: 'A', label: 'A1', x: 34, y: 62 },
+          { id: 'a2', type: 'token', team: 'A', label: 'A2', x: 66, y: 62 },
+          { id: 'b1', type: 'token', team: 'B', label: 'B1', x: 26, y: 16 },
+          { id: 'b2', type: 'token', team: 'B', label: 'B2', x: 74, y: 16 },
+          { id: 'ball1', type: 'ball', x: 50, y: 58 },
+          { id: 'st1', type: 'sticker', text: '⚡ 压网', x: 50, y: 68 },
+          { id: 's1', type: 'sticky', color: 'sticky-green', text: '守住中路角度\n防对面挑高球', x: 50, y: 82 }
+        ],
+        strokes: [
+          { type: 'arrow-solid', color: '#5CE1E6', x1: 0.34, y1: 0.62, x2: 0.42, y2: 0.54 },
+          { type: 'arrow-solid', color: '#5CE1E6', x1: 0.66, y1: 0.62, x2: 0.58, y2: 0.54 }
+        ]
+      },
+      i_formation: {
+        name: '澳洲阵型',
+        items: [
+          { id: 'a1', type: 'token', team: 'A', label: 'A1', x: 46, y: 86 },
+          { id: 'a2', type: 'token', team: 'A', label: 'A2', x: 50, y: 58 },
+          { id: 'b1', type: 'token', team: 'B', label: 'B1', x: 74, y: 14 },
+          { id: 'b2', type: 'token', team: 'B', label: 'B2', x: 32, y: 34 },
+          { id: 'ball1', type: 'ball', x: 46, y: 82 },
+          { id: 's1', type: 'sticky', color: 'sticky-blue', text: '暗号：向左抢网\n发球后补右侧', x: 27, y: 69 }
+        ],
+        strokes: [
+          { type: 'arrow-solid', color: '#FFFFFF', x1: 0.50, y1: 0.58, x2: 0.32, y2: 0.55 },
+          { type: 'arrow-solid', color: '#5CE1E6', x1: 0.46, y1: 0.86, x2: 0.68, y2: 0.72 },
+          { type: 'arrow-dashed', color: '#FFE066', x1: 0.46, y1: 0.84, x2: 0.56, y2: 0.28 }
+        ]
+      },
+      return_poach: {
+        name: '接发球抢网',
+        items: [
+          { id: 'a1', type: 'token', team: 'A', label: 'A1', x: 26, y: 86 },
+          { id: 'a2', type: 'token', team: 'A', label: 'A2', x: 64, y: 64 },
+          { id: 'b1', type: 'token', team: 'B', label: 'B1', x: 68, y: 14 },
+          { id: 'b2', type: 'token', team: 'B', label: 'B2', x: 36, y: 40 },
+          { id: 'ball1', type: 'ball', x: 68, y: 18 },
+          { id: 'st1', type: 'sticker', text: '🎯 空当', x: 74, y: 36 },
+          { id: 's1', type: 'sticky', color: 'sticky-pink', text: '斜线接发后\n搭档果断抓中路', x: 28, y: 63 }
+        ],
+        strokes: [
+          { type: 'arrow-dashed', color: '#FFE066', x1: 0.28, y1: 0.84, x2: 0.72, y2: 0.24 },
+          { type: 'arrow-solid', color: '#5CE1E6', x1: 0.64, y1: 0.64, x2: 0.52, y2: 0.54 }
+        ]
+      }
+    };
+
+    function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+    function getCurrentScene() { return appState.scenes[appState.activeSceneIndex]; }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) {}
+    }
+
+    function pushHistory() {
+      const scene = getCurrentScene();
+      historyStack.push(clone({ items: scene.items, strokes: scene.strokes }));
+      if (historyStack.length > 25) historyStack.shift();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 1600);
+    }
+
+    function initApp() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved && Array.isArray(saved.scenes) && saved.scenes.length > 0) {
+          appState = saved;
+        }
+      } catch (e) {}
+
+      if (!appState.scenes.length) {
+        appState.scenes = [
+          { id: 's1', name: '发球局', ...clone(TEMPLATES.one_up_one_back) },
+          { id: 's2', name: '接发破发', ...clone(TEMPLATES.return_poach) }
+        ];
+      }
+
+      setSurface(appState.surface || 'hard', true);
+      if (appState.is3D) {
+        document.getElementById('courtPlane').classList.add('is-3d');
+        document.getElementById('viewModeLabel').textContent = '3D';
+      }
+
+      renderTabs();
+      renderItems();
+      resizeCanvas();
+      initCanvasEvents();
+
+      window.addEventListener('resize', resizeCanvas);
+      document.getElementById('stageWrapper').addEventListener('pointerdown', (e) => {
+        if (e.target.id === 'stageWrapper' || e.target.id === 'courtPlane') {
+          selectedItemId = null;
+          updateSelectionUI();
+        }
+      });
+    }
+
+    /* 底部抽屉开关 */
+    function openSheet(id) {
+      closeAllSheets();
+      document.getElementById('sheetBackdrop').classList.add('open');
+      document.getElementById(id).classList.add('open');
+    }
+
+    function closeAllSheets() {
+      document.getElementById('sheetBackdrop').classList.remove('open');
+      document.querySelectorAll('.bottom-sheet').forEach(s => s.classList.remove('open'));
+    }
+
+    /* 皮肤 & 3D 切换 */
+    function setSurface(surface, silent = false) {
+      appState.surface = surface;
+      document.body.setAttribute('data-surface', surface);
+      document.querySelectorAll('.surf-card').forEach(btn => {
+        const match = btn.dataset.surfCard === surface;
+        btn.classList.toggle('border-[#2D3134]', match);
+        btn.classList.toggle('border-transparent', !match);
+      });
+      if (!silent) {
+        saveState();
+        showToast(surface === 'hard' ? '美网硬地蓝' : surface === 'clay' ? '法网红土橙' : '温网草地绿');
+      }
+    }
+
+    function toggle3D() {
+      appState.is3D = !appState.is3D;
+      const plane = document.getElementById('courtPlane');
+      const label = document.getElementById('viewModeLabel');
+      plane.classList.toggle('is-3d', appState.is3D);
+      label.textContent = appState.is3D ? '3D' : '2D';
+      saveState();
+    }
+
+    /* 场景页签 */
+    function renderTabs() {
+      const container = document.getElementById('sceneTabs');
+      container.innerHTML = '';
+      appState.scenes.forEach((scene, idx) => {
+        const active = idx === appState.activeSceneIndex;
+        const btn = document.createElement('button');
+        btn.className = `h-8 px-3 rounded-lg text-[12px] font-medium transition whitespace-nowrap shrink-0 ${
+          active ? 'bg-[#2D3134] text-white shadow-sm' : 'bg-[#EFECE5] text-[#71767A]'
+        }`;
+        btn.textContent = scene.name;
+        btn.onclick = () => {
+          if (idx === appState.activeSceneIndex) {
+            renameScene(idx);
+          } else {
+            switchScene(idx);
+          }
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    function switchScene(idx) {
+      appState.activeSceneIndex = idx;
+      selectedItemId = null;
+      historyStack = [];
+      renderTabs();
+      renderItems();
+      redrawCanvas();
+      saveState();
+    }
+
+    function addNewScene() {
+      if (appState.scenes.length >= 6) {
+        showToast('最多创建 6 个场景');
+        return;
+      }
+      const n = appState.scenes.length + 1;
+      appState.scenes.push({
+        id: 'scene_' + Date.now(),
+        name: `战术${n}`,
+        items: [
+          { id: 'a1_' + Date.now(), type: 'token', team: 'A', label: 'A1', x: 30, y: 80 },
+          { id: 'a2_' + Date.now(), type: 'token', team: 'A', label: 'A2', x: 70, y: 62 },
+          { id: 'b1_' + Date.now(), type: 'token', team: 'B', label: 'B1', x: 70, y: 20 },
+          { id: 'b2_' + Date.now(), type: 'token', team: 'B', label: 'B2', x: 30, y: 38 },
+          { id: 'ball_' + Date.now(), type: 'ball', x: 50, y: 50 }
+        ],
+        strokes: []
+      });
+      switchScene(appState.scenes.length - 1);
+      showToast('已新建空白战术页');
+    }
+
+    function renameScene(idx) {
+      editingItemId = '__scene_' + idx;
+      document.getElementById('editModalTitle').textContent = '重命名当前场景';
+      document.getElementById('editInput').value = appState.scenes[idx].name;
+      document.getElementById('stickyColorPicker').classList.add('hidden');
+      openEditModalUI();
+    }
+
+    function applyTemplate(key) {
+      if (!TEMPLATES[key]) return;
+      pushHistory();
+      const tpl = clone(TEMPLATES[key]);
+      const scene = getCurrentScene();
+      scene.items = tpl.items;
+      scene.strokes = tpl.strokes;
+      renderItems();
+      redrawCanvas();
+      saveState();
+      showToast(`已载入：${tpl.name}`);
+    }
+
+    /* 工具栏 */
+    function setTool(tool) {
+      currentTool = tool;
+      document.querySelectorAll('.dock-btn[data-tool]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tool === tool);
+      });
+      const canvas = document.getElementById('drawCanvas');
+      canvas.style.pointerEvents = (tool === 'select') ? 'none' : 'auto';
+      if (tool !== 'select') {
+        selectedItemId = null;
+        updateSelectionUI();
+      }
+    }
+
+    function onPenBtnClick() {
+      if (currentTool === 'pen') {
+        openSheet('colorSheet');
+      } else {
+        setTool('pen');
+      }
+    }
+
+    function setPenColor(color) {
+      currentPenColor = color;
+      document.getElementById('penColorIndicator').style.backgroundColor = color;
+      setTool('pen');
+    }
+
+    /* 元素层与触控拖拽 */
+    function renderItems() {
+      const layer = document.getElementById('itemsLayer');
+      layer.innerHTML = '';
+      const scene = getCurrentScene();
+
+      scene.items.forEach(item => {
+        const el = document.createElement('div');
+        el.dataset.id = item.id;
+        el.style.left = item.x + '%';
+        el.style.top = item.y + '%';
+        el.style.pointerEvents = 'auto';
+        el.className = 'board-item';
+
+        if (item.type === 'token') {
+          el.classList.add('token-item');
+          const bg = item.team === 'A' ? 'bg-[#3F8E7A] text-white border-white' : 'bg-[#D96B52] text-white border-white';
+          el.innerHTML = `
+            <div class="w-10 h-10 rounded-full ${bg} border-2 shadow-md flex items-center justify-center text-[12px] font-bold">
+              ${escapeHtml(item.label)}
+            </div>
+            <div class="delete-badge" data-del="${item.id}">×</div>
+          `;
+        } else if (item.type === 'ball') {
+          el.classList.add('ball-item');
+          el.innerHTML = `
+            <div class="w-6 h-6 rounded-full bg-[#E1F748] border border-[#96A815] shadow-md flex items-center justify-center">
+              <div class="w-4 h-4 rounded-full border-t border-b border-white/80 rotate-45"></div>
+            </div>
+            <div class="delete-badge" data-del="${item.id}">×</div>
+          `;
+        } else if (item.type === 'sticker') {
+          el.classList.add('sticker-item');
+          el.innerHTML = `
+            <div class="px-2.5 py-1 rounded-full bg-white/95 text-[#2D3134] text-[12px] font-semibold shadow-sm border border-[#E5E0D5] whitespace-nowrap">
+              ${escapeHtml(item.text)}
+            </div>
+            <div class="delete-badge" data-del="${item.id}">×</div>
+          `;
+        } else if (item.type === 'sticky') {
+          el.classList.add('sticky-note', item.color || 'sticky-yellow');
+          el.innerHTML = `
+            <div class="whitespace-pre-wrap">${escapeHtml(item.text)}</div>
+            <div class="delete-badge" data-del="${item.id}">×</div>
+          `;
+        }
+
+        if (item.id === selectedItemId) el.classList.add('selected');
+        bindItemDrag(el, item);
+        layer.appendChild(el);
+      });
+    }
+
+    function updateSelectionUI() {
+      document.querySelectorAll('.board-item').forEach(el => {
+        el.classList.toggle('selected', el.dataset.id === selectedItemId);
+      });
+    }
+
+    function bindItemDrag(el, item) {
+      let dragging = false, moved = false;
+      let startX = 0, startY = 0, origX = item.x, origY = item.y;
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target.dataset && e.target.dataset.del) {
+          e.stopPropagation();
+          deleteItem(item.id);
+          return;
+        }
+        if (currentTool !== 'select') return;
+        e.stopPropagation();
+        el.setPointerCapture(e.pointerId);
+        dragging = true;
+        moved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        origX = item.x;
+        origY = item.y;
+        selectedItemId = item.id;
+        updateSelectionUI();
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const rect = document.getElementById('courtPlane').getBoundingClientRect();
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.abs(dx) > 5 || Math.abs(dy) > 5) moved = true;
+        item.x = Math.max(5, Math.min(95, origX + (dx / rect.width) * 100));
+        item.y = Math.max(4, Math.min(96, origY + (dy / rect.height) * 100));
+        el.style.left = item.x + '%';
+        el.style.top = item.y + '%';
+      });
+
+      el.addEventListener('pointerup', () => {
+        if (!dragging) return;
+        dragging = false;
+        if (moved) {
+          pushHistory();
+          saveState();
+        } else if (item.type === 'sticky' || item.type === 'token' || item.type === 'sticker') {
+          // 手机端轻点直接弹出编辑弹窗
+          openEditItemModal(item);
+        }
+      });
+    }
+
+    function addStickyNote() {
+      pushHistory();
+      const id = 'sticky_' + Date.now();
+      getCurrentScene().items.push({
+        id,
+        type: 'sticky',
+        color: 'sticky-yellow',
+        text: '轻点编辑战术笔记',
+        x: 50,
+        y: 72
+      });
+      selectedItemId = id;
+      setTool('select');
+      renderItems();
+      saveState();
+      showToast('已添加便利贴，轻点可编辑');
+    }
+
+    function addBall() {
+      pushHistory();
+      const id = 'ball_' + Date.now();
+      getCurrentScene().items.push({ id, type: 'ball', x: 50, y: 50 });
+      selectedItemId = id;
+      setTool('select');
+      renderItems();
+      saveState();
+    }
+
+    function addSticker(text) {
+      pushHistory();
+      const id = 'st_' + Date.now();
+      getCurrentScene().items.push({ id, type: 'sticker', text, x: 50, y: 44 });
+      selectedItemId = id;
+      setTool('select');
+      renderItems();
+      saveState();
+    }
+
+    function deleteItem(id) {
+      pushHistory();
+      const scene = getCurrentScene();
+      scene.items = scene.items.filter(it => it.id !== id);
+      selectedItemId = null;
+      renderItems();
+      saveState();
+    }
+
+    /* 编辑弹窗 */
+    function openEditItemModal(item) {
+      editingItemId = item.id;
+      const title = document.getElementById('editModalTitle');
+      const input = document.getElementById('editInput');
+      const picker = document.getElementById('stickyColorPicker');
+
+      if (item.type === 'token') {
+        title.textContent = '修改球员代号';
+        input.value = item.label;
+        picker.classList.add('hidden');
+      } else if (item.type === 'sticky') {
+        title.textContent = '编辑便利贴';
+        input.value = item.text;
+        pendingStickyColor = item.color || 'sticky-yellow';
+        picker.classList.remove('hidden');
+      } else {
+        title.textContent = '编辑贴纸文字';
+        input.value = item.text;
+        picker.classList.add('hidden');
+      }
+      openEditModalUI();
+    }
+
+    function openEditModalUI() {
+      const m = document.getElementById('editModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      setTimeout(() => document.getElementById('editInput').focus(), 80);
+    }
+
+    function closeEditModal() {
+      const m = document.getElementById('editModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function setEditStickyColor(c) { pendingStickyColor = c; }
+
+    function saveEditModal() {
+      const val = document.getElementById('editInput').value.trim();
+      if (!val) { closeEditModal(); return; }
+
+      if (editingItemId.startsWith('__scene_')) {
+        const idx = parseInt(editingItemId.replace('__scene_', ''), 10);
+        appState.scenes[idx].name = val.slice(0, 8);
+        renderTabs();
+        saveState();
+        closeEditModal();
+        return;
+      }
+
+      const item = getCurrentScene().items.find(i => i.id === editingItemId);
+      if (item) {
+        pushHistory();
+        if (item.type === 'token') item.label = val.slice(0, 4);
+        else if (item.type === 'sticky') { item.text = val; item.color = pendingStickyColor; }
+        else item.text = val.slice(0, 12);
+        renderItems();
+        saveState();
+      }
+      closeEditModal();
+    }
+
+    /* Canvas 绘图 */
+    let canvas, ctx, isDrawing = false, tempStroke = null;
+
+    function resizeCanvas() {
+      canvas = document.getElementById('drawCanvas');
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redrawCanvas();
+    }
+
+    function getNormPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
+      };
+    }
+
+    function initCanvasEvents() {
+      canvas = document.getElementById('drawCanvas');
+      canvas.style.pointerEvents = 'none';
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (currentTool === 'select') return;
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        const pos = getNormPos(e);
+        if (currentTool === 'eraser') { eraseNear(pos.x, pos.y); return; }
+        isDrawing = true;
+        tempStroke = (currentTool === 'pen')
+          ? { type: 'pen', color: currentPenColor, points: [pos] }
+          : { type: currentTool, color: currentPenColor, x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y };
+        redrawCanvas();
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (currentTool === 'eraser' && e.buttons === 1) {
+          eraseNear(getNormPos(e).x, getNormPos(e).y);
+          return;
+        }
+        if (!isDrawing || !tempStroke) return;
+        const pos = getNormPos(e);
+        if (tempStroke.type === 'pen') tempStroke.points.push(pos);
+        else { tempStroke.x2 = pos.x; tempStroke.y2 = pos.y; }
+        redrawCanvas();
+      });
+
+      canvas.addEventListener('pointerup', () => {
+        if (!isDrawing || !tempStroke) return;
+        isDrawing = false;
+        pushHistory();
+        getCurrentScene().strokes.push(tempStroke);
+        tempStroke = null;
+        redrawCanvas();
+        saveState();
+      });
+    }
+
+    function eraseNear(nx, ny) {
+      const scene = getCurrentScene();
+      const th = 0.05;
+      const before = scene.strokes.length;
+      scene.strokes = scene.strokes.filter(s => {
+        if (s.type === 'pen') return !s.points.some(p => Math.hypot(p.x - nx, p.y - ny) < th);
+        const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
+        return Math.hypot(s.x1 - nx, s.y1 - ny) > th && Math.hypot(s.x2 - nx, s.y2 - ny) > th && Math.hypot(mx - nx, my - ny) > th;
+      });
+      if (scene.strokes.length !== before) { redrawCanvas(); saveState(); }
+    }
+
+    function redrawCanvas() {
+      if (!ctx || !canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      const scene = getCurrentScene();
+      if (!scene) return;
+      const list = tempStroke ? [...scene.strokes, tempStroke] : scene.strokes;
+      list.forEach(s => drawSingleStroke(ctx, s, rect.width, rect.height));
+    }
+
+    function drawSingleStroke(targetCtx, s, w, h) {
+      targetCtx.save();
+      targetCtx.strokeStyle = s.color || '#FFFFFF';
+      targetCtx.fillStyle = s.color || '#FFFFFF';
+      targetCtx.lineWidth = 3.2;
+      targetCtx.lineCap = 'round';
+      targetCtx.lineJoin = 'round';
+      targetCtx.shadowColor = 'rgba(0,0,0,0.22)';
+      targetCtx.shadowBlur = 3;
+
+      if (s.type === 'pen' && s.points.length > 1) {
+        targetCtx.beginPath();
+        targetCtx.moveTo(s.points[0].x * w, s.points[0].y * h);
+        for (let i = 1; i < s.points.length; i++) targetCtx.lineTo(s.points[i].x * w, s.points[i].y * h);
+        targetCtx.stroke();
+      } else if (s.type === 'arrow-solid' || s.type === 'arrow-dashed') {
+        const x1 = s.x1 * w, y1 = s.y1 * h, x2 = s.x2 * w, y2 = s.y2 * h;
+        if (Math.hypot(x2 - x1, y2 - y1) < 6) { targetCtx.restore(); return; }
+        if (s.type === 'arrow-dashed') targetCtx.setLineDash([7, 6]);
+        targetCtx.beginPath();
+        targetCtx.moveTo(x1, y1);
+        targetCtx.lineTo(x2, y2);
+        targetCtx.stroke();
+        targetCtx.setLineDash([]);
+        const angle = Math.atan2(y2 - y1, x2 - x1);
+        const headLen = 12;
+        targetCtx.beginPath();
+        targetCtx.moveTo(x2, y2);
+        targetCtx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+        targetCtx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+        targetCtx.closePath();
+        targetCtx.fill();
+      }
+      targetCtx.restore();
+    }
+
+    function undo() {
+      if (!historyStack.length) { showToast('没有可撤销的操作'); return; }
+      const scene = getCurrentScene();
+      const prev = historyStack.pop();
+      scene.items = prev.items;
+      scene.strokes = prev.strokes;
+      renderItems();
+      redrawCanvas();
+      saveState();
+      showToast('已撤销');
+    }
+
+    function clearCurrentSceneStrokes() {
+      const scene = getCurrentScene();
+      if (!scene.strokes.length) return;
+      pushHistory();
+      scene.strokes = [];
+      redrawCanvas();
+      saveState();
+      showToast('已清空当前页线条');
+    }
+
+    /* 口令导入导出 */
+    function openShareModal() {
+      const m = document.getElementById('shareModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      try {
+        document.getElementById('tacticCodeInput').value = btoa(unescape(encodeURIComponent(JSON.stringify(appState))));
+      } catch (e) {}
+    }
+
+    function closeShareModal() {
+      const m = document.getElementById('shareModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function copyTacticCode() {
+      const el = document.getElementById('tacticCodeInput');
+      el.select();
+      el.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('口令已复制，去微信粘贴吧');
+      } catch (e) {
+        showToast('请长按文本框手动复制');
+      }
+    }
+
+    function importTacticCode() {
+      const raw = document.getElementById('tacticCodeInput').value.trim();
+      if (!raw) { showToast('请先粘贴战术口令'); return; }
+      try {
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(raw))));
+        if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
+          appState = parsed;
+          setSurface(appState.surface || 'hard', true);
+          renderTabs();
+          renderItems();
+          redrawCanvas();
+          saveState();
+          closeShareModal();
+          showToast('已还原搭子的战术布局！');
+        } else {
+          showToast('口令格式不正确');
+        }
+      } catch (e) {
+        showToast('口令解析失败');
+      }
+    }
+
+    /* 原生高清竖版 PNG 快照生成 */
+    function exportSnapshotPNG() {
+      const w = 720, h = 1194;
+      const off = document.createElement('canvas');
+      off.width = w; off.height = h;
+      const c = off.getContext('2d');
+
+      const colors = {
+        hard: { outer: '#7C9EB2', inner: '#527B96' },
+        clay: { outer: '#C88A72', inner: '#B86F56' },
+        grass: { outer: '#7CA287', inner: '#5D8869' }
+      }[appState.surface || 'hard'];
+
+      c.fillStyle = colors.outer;
+      c.fillRect(0, 0, w, h);
+
+      const sx = w / 1097, sy = h / 1820;
+      c.fillStyle = colors.inner;
+      c.fillRect(70 * sx, 110 * sy, 957 * sx, 1600 * sy);
+
+      c.strokeStyle = 'rgba(255,255,255,0.92)';
+      c.lineWidth = 4.5;
+      c.strokeRect(70 * sx, 110 * sy, 957 * sx, 1600 * sy);
+      c.beginPath();
+      c.moveTo(190 * sx, 110 * sy); c.lineTo(190 * sx, 1710 * sy);
+      c.moveTo(907 * sx, 110 * sy); c.lineTo(907 * sx, 1710 * sy);
+      c.moveTo(190 * sx, 530 * sy); c.lineTo(907 * sx, 530 * sy);
+      c.moveTo(190 * sx, 1290 * sy); c.lineTo(907 * sx, 1290 * sy);
+      c.moveTo(548.5 * sx, 530 * sy); c.lineTo(548.5 * sx, 1290 * sy);
+      c.stroke();
+
+      c.fillStyle = 'rgba(45,49,52,0.85)';
+      c.fillRect(30, h / 2 - 4, w - 60, 8);
+      c.fillStyle = '#FFFFFF';
+      c.fillRect(30, h / 2 - 2, w - 60, 2);
+
+      const scene = getCurrentScene();
+      c.fillStyle = 'rgba(255,255,255,0.9)';
+      c.font = 'bold 24px sans-serif';
+      c.textAlign = 'center';
+      c.fillText(`双打战术 · ${scene.name}`, w / 2, 46);
+      c.font = '18px sans-serif';
+      c.fillStyle = 'rgba(255,255,255,0.7)';
+      c.fillText('我方半场 (OUR SIDE)', w / 2, h - 28);
+
+      scene.strokes.forEach(s => drawSingleStroke(c, s, w, h));
+
+      scene.items.forEach(item => {
+        const px = (item.x / 100) * w, py = (item.y / 100) * h;
+        if (item.type === 'token') {
+          c.beginPath(); c.arc(px, py, 28, 0, Math.PI * 2);
+          c.fillStyle = item.team === 'A' ? '#3F8E7A' : '#D96B52';
+          c.fill(); c.lineWidth = 3.5; c.strokeStyle = '#FFFFFF'; c.stroke();
+          c.fillStyle = '#FFFFFF'; c.font = 'bold 19px sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(item.label, px, py);
+        } else if (item.type === 'ball') {
+          c.beginPath(); c.arc(px, py, 14, 0, Math.PI * 2);
+          c.fillStyle = '#E1F748'; c.fill();
+          c.lineWidth = 2; c.strokeStyle = '#96A815'; c.stroke();
+        } else if (item.type === 'sticker') {
+          c.font = 'bold 18px sans-serif';
+          const tw = c.measureText(item.text).width + 24;
+          c.fillStyle = 'rgba(255,255,255,0.95)';
+          roundRect(c, px - tw / 2, py - 18, tw, 36, 18); c.fill();
+          c.fillStyle = '#2D3134'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(item.text, px, py);
+        } else if (item.type === 'sticky') {
+          const lines = (item.text || '').split('\n');
+          const bgMap = { 'sticky-yellow': '#FEF6C7', 'sticky-blue': '#DCEEFB', 'sticky-green': '#DCF2E6', 'sticky-pink': '#FDE2E4' };
+          const boxW = 200, boxH = 28 + lines.length * 24;
+          c.fillStyle = bgMap[item.color] || '#FEF6C7';
+          roundRect(c, px - boxW / 2, py - boxH / 2, boxW, boxH, 12); c.fill();
+          c.fillStyle = '#2D3134'; c.font = '16px sans-serif';
+          c.textAlign = 'center'; c.textBaseline = 'top';
+          lines.forEach((line, idx) => c.fillText(line, px, py - boxH / 2 + 14 + idx * 24));
+        }
+      });
+
+      document.getElementById('snapshotImg').src = off.toDataURL('image/png');
+      const sm = document.getElementById('snapshotModal');
+      sm.classList.remove('hidden');
+      sm.classList.add('flex');
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    window.onload = initApp;
+  </script>
+</body>
+</html>
